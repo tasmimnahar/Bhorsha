@@ -1,0 +1,98 @@
+<!doctype html><html lang="bn"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ভরসা</title>
+<script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/ort.min.js"></script>
+<style>
+*{box-sizing:border-box}body{margin:0;font:18px system-ui,"Noto Sans Bengali",sans-serif;background:#f0fdf4;color:#1a2e1a;padding-bottom:80px}
+header{background:linear-gradient(135deg,#166534,#22c55e);color:#fff;padding:18px;text-align:center}header h1{margin:0;font-size:30px}header p{margin:4px 0 0;opacity:.9}
+main{max-width:640px;margin:auto;padding:14px}.card{background:#fff;border-radius:18px;padding:16px;margin:12px 0;box-shadow:0 2px 10px #0001}
+button,.btn{background:#16a34a;color:#fff;border:0;border-radius:14px;padding:14px 18px;font-size:18px;width:100%;margin-top:8px;cursor:pointer;display:block;text-align:center}
+button.alt{background:#fff;color:#166534;border:2px solid #16a34a}button.red{background:#dc2626}
+input,select{width:100%;padding:13px;font-size:18px;border:2px solid #bbf7d0;border-radius:12px;margin-top:6px}
+.row{display:flex;gap:8px}.row>*{flex:1}.row button.mic{flex:0 0 64px}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:#fff;border-top:1px solid #ddd}nav button{margin:0;border-radius:0;background:#fff;color:#166534;font-size:15px}nav button.on{background:#dcfce7;font-weight:700}
+.grade{font-size:54px;font-weight:800;width:90px;height:90px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:#fff}
+.A{background:#16a34a}.B{background:#ca8a04}.C{background:#ea580c}.REJECT{background:#b91c1c;font-size:22px}
+.chip{display:inline-block;background:#fee2e2;border-radius:20px;padding:3px 12px;margin:2px;font-size:15px}
+.big{font-size:34px;font-weight:800}.fair{color:#16a34a}.low{color:#ca8a04}.unfair{color:#dc2626}
+.bar{height:14px;background:#e5e7eb;border-radius:8px;overflow:hidden}.bar i{display:block;height:100%}
+img#pv{width:100%;border-radius:14px;margin-top:8px}table{width:100%;border-collapse:collapse;font-size:16px}td,th{padding:7px;border-bottom:1px solid #eee;text-align:left}small{color:#555}
+</style>
+<header><h1>🌾 ভরসা</h1><p>ছবি তুলুন। ন্যায্য দাম জানুন। আত্মবিশ্বাসে বিক্রি করুন।</p></header>
+<main>
+<section id="t0">
+ <div class="card"><label class="btn" for="f">📷 ফসলের ছবি তুলুন</label><input id="f" type="file" accept="image/*" capture="environment" hidden onchange="pick(this)">
+  <img id="pv" hidden><button id="gb" hidden onclick="grade()">🔍 মান যাচাই করুন</button><div id="gr"></div></div>
+ <div id="sc" class="card" hidden>
+  <b>দালালের দাম কত বলছে?</b>
+  <div class="row"><input id="offer" inputmode="decimal" placeholder="প্রতি একক দাম ৳"><button class="mic alt" onclick="mic('offer')">🎤</button></div>
+  <div class="row"><input id="qty" inputmode="decimal" placeholder="পরিমাণ" value="1"><button class="mic alt" onclick="mic('qty')">🎤</button></div>
+  <button onclick="score()">⚖️ আমি কত ঠকছি?</button><div id="sr"></div></div>
+</section>
+<section id="t1" hidden><div class="card"><b>🏪 বাজার — ক্রেতার অফার</b><div id="ls"></div></div>
+ <div class="card" id="nl" hidden><b>আপনার ফসল তালিকায় দিন</b><input id="fn" placeholder="আপনার নাম"><input id="fp" placeholder="ফোন"><button onclick="listIt()">📢 তালিকাভুক্ত করুন</button></div></section>
+<section id="t2" hidden><div class="card"><input id="q" placeholder="🔎 ফসলের নাম লিখুন" oninput="drawPrices()"><small>উৎস: কৃষি বিপণন অধিদপ্তর, ঢাকা খুচরা বাজার, ১৮.১১.২০২৬</small><table id="pt"></table></div></section>
+</main>
+<nav><button class="on" onclick="tab(0)">📷 যাচাই</button><button onclick="tab(1)">🏪 বাজার</button><button onclick="tab(2)">💰 দাম</button></nav>
+<script>
+const $=id=>document.getElementById(id),bn=s=>String(s).replace(/[০-৯]/g,d=>'০১২৩৪৫৬৭৮৯'.indexOf(d)),fmt=n=>Math.round(n).toLocaleString('bn-BD');
+let img,G,S,CV,rain=0,P=[];
+const api=(u,b)=>fetch(u,b&&{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(b)}).then(r=>r.json());
+function tab(n){[0,1,2].forEach(i=>{$('t'+i).hidden=i!=n;document.querySelectorAll('nav button')[i].classList.toggle('on',i==n)});if(n==1)loadL();if(n==2)drawPrices()}
+function speak(t){try{const u=new SpeechSynthesisUtterance(t);u.lang='bn-BD';speechSynthesis.cancel();speechSynthesis.speak(u)}catch(e){}}
+function mic(id){const R=window.SpeechRecognition||window.webkitSpeechRecognition;if(!R)return alert('এই ব্রাউজারে ভয়েস চলবে না (Chrome ব্যবহার করুন)');
+ const r=new R();r.lang='bn-BD';r.onresult=e=>{const m=bn(e.results[0][0].transcript).match(/[\d.]+/);if(m)$(id).value=m[0]};r.start()}
+let Q={};
+function quality(c){const w=256,h=Math.round(256*c.height/c.width)||256,t=document.createElement('canvas');t.width=w;t.height=h;const cx=t.getContext('2d');cx.drawImage(c,0,0,w,h);
+ const d=cx.getImageData(0,0,w,h).data,g=new Float32Array(w*h);let b=0;for(let i=0;i<w*h;i++){g[i]=.299*d[4*i]+.587*d[4*i+1]+.114*d[4*i+2];b+=g[i]}b/=w*h;
+ let m=0,m2=0,n=0;for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const i=y*w+x,l=4*g[i]-g[i-1]-g[i+1]-g[i-w]-g[i+w];m+=l;m2+=l*l;n++}
+ return{blur:Math.round(m2/n-(m/n)**2),bright:Math.round(b)}}
+function pick(el){const f=el.files[0];if(!f)return;const im=new Image();im.onload=()=>{const s=Math.min(1,1600/Math.max(im.width,im.height)),c=document.createElement('canvas');
+ c.width=im.width*s;c.height=im.height*s;c.getContext('2d').drawImage(im,0,0,c.width,c.height);const u=c.toDataURL('image/jpeg',.9);img=u.split(',')[1];Q=quality(c);CV=c;loadModel();
+ $('pv').src=u;$('pv').hidden=$('gb').hidden=false;$('gr').innerHTML=Q.blur<40?'<p class="low">⚠ ছবি ঝাপসা মনে হচ্ছে, আবার তুলুন।</p>':Q.bright<55?'<p class="low">⚠ আলো কম, দিনের আলোয় তুলুন।</p>':'';$('sc').hidden=true};im.src=URL.createObjectURL(f)}
+// ---- Bhorsha's own trained model (ONNX, runs on the phone). Labels + preprocessing are in model/labels.json.
+let M=null,ML=null,Mload=null,L=null;
+function loadModel(){if(!Mload)Mload=(async()=>{if(!window.ort)throw new Error('onnxruntime লোড হয়নি');ort.env.wasm.numThreads=1;
+ ML=await fetch('model/labels.json').then(r=>r.json());M=await ort.InferenceSession.create('model/bhorsha.onnx',{executionProviders:['wasm']});return M})().catch(e=>{console.warn('model',e);Mload=null;return null});return Mload}
+async function runModel(c){const m=await loadModel();if(!m)return null;const S=ML.size,r=ML.resize,s=r/Math.min(c.width,c.height),w=Math.round(c.width*s),h=Math.round(c.height*s);
+ const t=document.createElement('canvas');t.width=S;t.height=S;t.getContext('2d').drawImage(c,(S-w)/2,(S-h)/2,w,h);const d=t.getContext('2d').getImageData(0,0,S,S).data,x=new Float32Array(3*S*S);
+ for(let i=0;i<S*S;i++){x[i]=d[4*i]/255;x[S*S+i]=d[4*i+1]/255;x[2*S*S+i]=d[4*i+2]/255}
+ const o=await m.run({image:new ort.Tensor('float32',x,[1,3,S,S])}),pc=o.crop_probs.data,pg=o.grade_probs.data;
+ return{version:ML.version,crops:ML.crops.map((id,i)=>({id,p:pc[i]})).sort((a,b)=>b.p-a.p).slice(0,5),grade:{A:pg[0],B:pg[1],C:pg[2]}}}
+async function grade(){$('gr').innerHTML='<p>⏳ AI ফসল দেখছে...</p>';if(!P.length)P=await api('/api/prices');L=null;try{L=await runModel(CV)}catch(e){console.warn(e)}
+ G=await api('/api/grade',{image:img,mime:'image/jpeg',q:Q,local:L});
+ if(G.error)return $('gr').innerHTML='<p class="unfair">'+G.error+'</p>';
+ if(G.retake)return $('gr').innerHTML=`<p class="low"><b>📸 ছবি যথেষ্ট ভালো নয় (ছবির মান ${fmt(G.image_quality)}/১০০)</b></p><ul>${G.tips.map(t=>'<li>'+t+'</li>').join('')}</ul>`;
+ show();wx()}
+async function setCrop(id){const p=P.find(x=>x.id==id);G.crop_bn=p.bn;G.price_id=id;G.need_confirm=false;G.price=(await api(`/api/fair/${id}?grade=${G.grade}`)).price;show()}
+function show(){const p=G.price,f=p?.fair,rel={high:'উচ্চ',mid:'মাঝারি',low:'কম'}[G.reliability];
+ $('gr').innerHTML=`<div class="row" style="align-items:center;margin-top:12px"><div class="grade ${G.grade}">${G.grade=='REJECT'?'বাতিল':G.grade}${G.grade_reliability=='low'?'?':''}</div><div><b style="font-size:24px">${G.crop_bn}</b><br><small>পণ্যের মান <b>${fmt(G.product_score)}/১০০</b></small></div></div>
+ ${G.need_confirm?`<div class="card" style="background:#fffbeb"><b>এটা কোন ফসল?</b>${G.candidates.filter(c=>c.id!='other').map(c=>`<button class="alt" onclick="setCrop('${c.id}')">${c.bn}</button>`).join('')||'<p>নিচের তালিকা থেকে ফসল বেছে দিন।</p>'}</div>`:''}
+ <div class="bar" style="display:flex;margin:10px 0"><i style="width:${G.sound_percent}%;background:#16a34a"></i><i style="width:${G.damaged_percent}%;background:#ca8a04"></i><i style="width:${G.spoiled_percent}%;background:#b91c1c"></i></div>
+ <small>${G.source=='model'?`মডেলের হিসাবে সম্ভাবনা — 🟢 ভালো (A) ${fmt(G.sound_percent)}% • 🟡 মাঝারি (B) ${fmt(G.damaged_percent)}% • 🔴 পচা (C) ${fmt(G.spoiled_percent)}%`:`🟢 ভালো ${fmt(G.sound_percent)}% • 🟡 দাগ/ক্ষত ${fmt(G.damaged_percent)}% • 🔴 পচা ${fmt(G.spoiled_percent)}%`}</small>
+ <p>${G.reason_bn}</p>${(G.defects||[]).map(d=>`<span class="chip">⚠ ${d}</span>`).join('')}
+ <p>${G.shelf_life_days!=null?`🕒 টিকবে আনুমানিক <b>${fmt(G.shelf_life_days)} দিন</b><br>`:''}💡 ${G.advice_bn}</p>
+ <small>${G.source=='model'?'🧠 যাচাই করেছে: ভরসার নিজস্ব মডেল (ফোনেই চলে)':G.source=='claude'?'🧠 যাচাই করেছে: Claude AI':''}</small><br>
+ <small>📷 ছবির মান ${fmt(G.image_quality)}/১০০ • যাচাইয়ের নির্ভরযোগ্যতা: <b>${rel}</b></small>${G.tips.length?`<br><small class="low">${G.tips.join(' • ')}</small>`:''}
+ <select onchange="if(this.value)setCrop(this.value)"><option value="">ফসল ভুল? এখান থেকে বদলান</option>${P.map(x=>`<option value="${x.id}">${x.bn}</option>`).join('')}</select>
+ ${f?`<div class="card" style="background:#f0fdf4"><small>ন্যায্য দাম (মান অনুযায়ী) / ${p.unit}</small><div class="big fair">${fmt(f.low)}–${fmt(f.high)} ৳</div><small>ঢাকার খুচরা বাজার ${fmt(p.retail[0])}–${fmt(p.retail[1])} ৳ (${p.date}, ${p.source})</small></div>`:'<p class="low">এই ফসলের সরকারি দাম ডাটাবেসে নেই।</p>'}
+ <button class="alt red" onclick="dispute()">🚩 AI ভুল করেছে? আপত্তি জানান</button>`;
+ $('sc').hidden=$('nl').hidden=!f;$('sr').innerHTML='';if(f)speak(`${G.crop_bn}, গ্রেড ${G.grade}। ন্যায্য দাম ${fmt(f.low)} থেকে ${fmt(f.high)} টাকা।`)}
+async function wx(){const go=(la,lo)=>fetch(`https://api.open-meteo.com/v1/forecast?latitude=${la}&longitude=${lo}&hourly=precipitation_probability&forecast_days=2&timezone=auto`).then(r=>r.json()).then(j=>{const h=new Date().getHours();rain=Math.max(...j.hourly.precipitation_probability.slice(h,h+24))}).catch(()=>{});
+ navigator.geolocation?navigator.geolocation.getCurrentPosition(p=>go(p.coords.latitude,p.coords.longitude),()=>go(23.81,90.41)):go(23.81,90.41)}
+async function score(){const o=+bn($('offer').value),q=+bn($('qty').value)||1;if(!o)return alert('দালালের দাম লিখুন');
+ S=await api('/api/score',{price_id:G.price.id,grade:G.grade,offer:o,qty:q,rain});const c={fair:'fair',low:'low',unfair:'unfair'}[S.verdict],t={fair:'✅ দাম ন্যায্য',low:'⚠️ একটু কম',unfair:'🚨 আপনাকে ঠকানো হচ্ছে!'}[S.verdict];
+ $('sr').innerHTML=`<div class="card"><div class="big ${c}">${t}</div><div class="bar"><i style="width:${Math.min(100,Math.max(3,100-S.gap))}%;background:currentColor" class="${c}"></i></div>
+ <p>ন্যায্য দামের চেয়ে <b>${S.gap.toFixed(1)}%</b> কম<br>মোট ক্ষতি: <span class="big ${c}">${fmt(S.loss)} ৳</span></p><small>${S.steps.join('<br>')}</small>
+ <p>🌦 বৃষ্টির সম্ভাবনা ${fmt(rain)}%<br>📈 ${S.advice}</p>${S.trend_month!=null?`<small>গত মাসের তুলনায় ${S.trend_month.toFixed(1)}% • </small>`:''}${S.trend_year!=null?`<small>গত বছরের তুলনায় ${S.trend_year.toFixed(1)}%</small>`:''}
+ <button class="alt" onclick="share()">📤 প্রমাণ শেয়ার করুন (WhatsApp)</button></div>`;speak(t.replace(/[^\u0980-\u09FF ]/g,'')+` ক্ষতি ${fmt(S.loss)} টাকা`)}
+function share(){const t=`ভরসা যাচাই: ${G.crop_bn} গ্রেড ${G.grade}\nন্যায্য দাম ${fmt(S.fair.low)}–${fmt(S.fair.high)} ৳, দালালের দাম ${$('offer').value} ৳\nব্যবধান ${S.gap.toFixed(1)}%, ক্ষতি ${fmt(S.loss)} ৳\nউৎস: কৃষি বিপণন অধিদপ্তর`;navigator.share?navigator.share({text:t}):open('https://wa.me/?text='+encodeURIComponent(t))}
+function dispute(){api('/api/dispute',{ai:G,note:prompt('কেন ভুল মনে হচ্ছে?')||''});alert('ধন্যবাদ, আপত্তি নথিভুক্ত হয়েছে।')}
+async function listIt(){await api('/api/listings',{crop:G.crop_bn,price_id:G.price.id,grade:G.grade,qty:+bn($('qty').value)||1,unit:G.price.unit,farmer:$('fn').value,phone:$('fp').value});alert('তালিকাভুক্ত হয়েছে!');tab(1)}
+async function loadL(){const L=await api('/api/listings');$('nl').hidden=!G?.price;$('ls').innerHTML=L.map(l=>`<div class="card"><b>${l.crop}</b> <span class="chip" style="background:#dcfce7">গ্রেড ${l.grade}</span> ${fmt(l.qty)} ${l.unit}<br><small>${l.farmer||''} • ন্যায্য দাম ~${fmt(l.fair_mid)} ৳</small>
+ ${l.offers.map(o=>`<p>${o.buyer}: <b class="${o.verdict}">${fmt(o.price)} ৳</b> ${{fair:'✅ ন্যায্য',low:'⚠️ কম',unfair:'🚨 অনেক কম'}[o.verdict]||''} <small>${o.status}</small>${o.status=='pending'?`<span class="row"><button onclick="act('${o.id}','accepted')">✔ রাজি</button><button class="alt" onclick="act('${o.id}','declined')">✖ না</button></span>`:''}</p>`).join('')}
+ <div class="row"><input placeholder="ক্রেতার নাম" id="b${l.id}"><input placeholder="অফার ৳" id="p${l.id}"></div><button class="alt" onclick="offer('${l.id}')">অফার দিন (ক্রেতা)</button></div>`).join('')||'<p>এখনো কোনো তালিকা নেই।</p>'}
+async function offer(id){await api('/api/offers',{listing_id:id,buyer:$('b'+id).value||'ক্রেতা',price:+bn($('p'+id).value)});loadL()}
+async function act(id,a){await api(`/api/offers/${id}/${a}`,{});loadL()}
+async function drawPrices(){if(!P.length)P=await api('/api/prices');const q=$('q').value.trim().toLowerCase();
+ $('pt').innerHTML='<tr><th>ফসল</th><th>খুচরা ৳</th><th>গত মাস</th></tr>'+P.filter(p=>!q||p.bn.includes(q)||p.en.join().includes(q)).map(p=>`<tr><td>${p.bn}<br><small>/${p.unit}</small></td><td>${p.min!=null?fmt(p.min)+'–'+fmt(p.max):'নেই'}</td><td>${p.lm_min!=null?fmt(p.lm_min)+'–'+fmt(p.lm_max):'-'}</td></tr>`).join('')}
+</script></html>
